@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1720">
+<title>Monitor PC</title>
+<style>
+  :root {
+    --bg: #0f1720;
+    --panel: #16212d;
+    --line: #243445;
+    --text: #e8eef5;
+    --muted: #8fa3b8;
+    --cpu: #4cc9f0;
+    --mem: #f5b942;
+    --gpu: #ff7a90;
+    --net-rx: #7be0a4;
+    --net-tx: #b79cff;
+    --ok: #7be0a4;
+    --warn: #f5b942;
+    --hot: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  header {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    gap: 12px; margin: 4px 2px 14px;
+  }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; padding-top: 3px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--hot); }
+  .dot.on { background: var(--ok); }
+
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    min-width: 0;
+  }
+  section h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; overflow-wrap: anywhere; }
+
+  .readout { display: flex; align-items: baseline; gap: 6px; }
+  .readout .big { font-size: 40px; font-weight: 700; line-height: 1; letter-spacing: -0.5px; }
+  .readout .unit { color: var(--muted); font-size: 16px; }
+  .readout .aside { margin-left: auto; color: var(--muted); font-size: 13px; text-align: right; }
+
+  canvas { width: 100%; height: 78px; display: block; margin: 10px 0 8px; }
+
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 14px; margin-top: 4px; }
+  .stats div { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; border-bottom: 1px solid var(--line); padding: 3px 0; }
+  .stats span:first-child { color: var(--muted); }
+
+  .cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 10px; }
+  .core { background: #0f1720; border-radius: 6px; padding: 5px 6px 6px; }
+  .core small { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; }
+  .core b { font-weight: 600; font-size: 12.5px; }
+  .bar { height: 5px; background: var(--line); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; }
+
+  .disk { margin-top: 10px; }
+  .disk .row { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
+  .disk .row span:last-child { color: var(--muted); font-size: 12.5px; text-align: right; }
+  .disk .bar { height: 7px; margin-top: 5px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px 4px 6px; }
+  td { padding: 5px 4px; border-top: 1px solid var(--line); }
+  th.r, td.r { text-align: right; }
+  td.name { max-width: 0; width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  button.tool {
+    appearance: none; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    font: inherit; font-size: 13.5px; padding: 8px 12px; min-height: 40px; border-radius: 8px; cursor: pointer;
+  }
+  button.tool[aria-pressed="true"] { border-color: var(--cpu); color: var(--cpu); }
+  button.tool:focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
+  .tool-note { margin: -4px 2px 12px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+  .tool-note code { color: var(--text); }
+  .keepawake { position: fixed; right: 0; bottom: 0; width: 240px; height: 160px; opacity: .01; pointer-events: none; z-index: -1; }
+
+  /* Mode game: isi dashboard sama persis, hanya tata letak dipadatkan untuk landscape layar penuh */
+  body.game {
+    font-size: 14px;
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+             max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  body.game header { margin: 0 2px 6px; }
+  body.game header h1 { font-size: 15px; }
+  body.game header p, body.game .status { font-size: 12px; }
+  body.game .tools { margin-bottom: 8px; }
+  body.game button.tool { min-height: 34px; padding: 5px 10px; font-size: 13px; }
+  body.game .grid { gap: 8px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  body.game section { padding: 10px; }
+  body.game .readout .big { font-size: 32px; }
+  body.game .readout .aside { font-size: 12px; }
+  body.game canvas { height: 56px; margin: 6px 0; }
+  body.game .cores { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 4px; margin-top: 6px; }
+  body.game .stats { gap: 2px 12px; }
+  body.game .stats div { font-size: 12.5px; padding: 2px 0; }
+  body.game table { font-size: 12.5px; }
+
+  .empty { color: var(--muted); font-size: 13.5px; }
+  .wide { grid-column: 1 / -1; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .bar i { transition: width .35s ease; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="host">Menghubungkan…</h1>
+    <p id="os"></p>
+  </div>
+  <div class="status"><span class="dot" id="dot"></span><span id="conn">Terputus</span></div>
+</header>
+
+<div class="tools">
+  <button class="tool" id="btn-hud" aria-pressed="false">Mode game</button>
+  <button class="tool" id="btn-full" aria-pressed="false">Layar penuh</button>
+  <button class="tool" id="btn-awake" aria-pressed="false">Layar tetap menyala</button>
+  <button class="tool" id="btn-rot" aria-pressed="true" hidden>Landscape: aktif</button>
+</div>
+<p class="tool-note" id="awake-note" hidden></p>
+
+<main class="grid">
+  <section id="cpu">
+    <h2>Prosesor</h2>
+    <p class="sub" id="cpu-sub">—</p>
+    <div class="readout">
+      <span class="big num" id="cpu-pct">–</span><span class="unit">%</span>
+      <span class="aside num" id="cpu-aside"></span>
+    </div>
+    <canvas id="cpu-chart"></canvas>
+    <div class="cores" id="cores"></div>
+  </section>
+
+  <section id="mem">
+    <h2>Memori</h2>
+    <p class="sub" id="mem-sub">—</p>
+    <div class="readout">
+      <span class="big num" id="mem-pct">–</span><span class="unit">%</span>
+      <span class="aside num" id="mem-aside"></span>
+    </div>
+    <canvas id="mem-chart"></canvas>
+    <div class="stats" id="mem-stats"></div>
+  </section>
+
+  <div id="gpus" style="display:contents"></div>
+
+  <section id="net">
+    <h2>Jaringan</h2>
+    <p class="sub">Semua adapter, per detik</p>
+    <div class="readout">
+      <span class="big num" id="rx" style="font-size:30px">–</span>
+      <span class="aside num" id="tx"></span>
+    </div>
+    <canvas id="net-chart"></canvas>
+    <div class="stats" id="net-stats"></div>
+  </section>
+
+  <section id="disks">
+    <h2>Penyimpanan</h2>
+    <div id="disk-list"><p class="empty">Menunggu data…</p></div>
+  </section>
+
+  <section class="wide">
+    <h2>Proses teratas</h2>
+    <p class="sub">Diurutkan berdasarkan pemakaian CPU</p>
+    <table>
+      <thead><tr><th>Nama</th><th class="r">PID</th><th class="r">CPU</th><th class="r">Memori</th></tr></thead>
+      <tbody id="procs"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const N = 90; // titik riwayat (≈ 90 detik)
+  const hist = { cpu: [], mem: [], rx: [], tx: [], gpu: {} };
+
+  const push = (a, v) => { a.push(v); if (a.length > N) a.shift(); };
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const num = (v, d = 0) => (v == null || isNaN(v)) ? '–' : Number(v).toFixed(d);
+
+  function bytes(b) {
+    if (b == null) return '–';
+    const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0; b = Number(b);
+    while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+    return b.toFixed(i === 0 ? 0 : i >= 3 ? 2 : 1) + ' ' + u[i];
+  }
+  function uptime(s) {
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return (d ? d + 'h ' : '') + h + 'j ' + m + 'm';
+  }
+  const level = (p) => p >= 90 ? css('--hot') : p >= 70 ? css('--warn') : css('--ok');
+
+  // Grafik garis sederhana di canvas (tanpa library, jadi tetap jalan tanpa internet)
+  function chart(cv, series, max) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+
+    g.strokeStyle = css('--line'); g.lineWidth = 1;
+    for (const f of [0.25, 0.5, 0.75]) {
+      const y = Math.round(h * f) + 0.5;
+      g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+    }
+
+    const top = max || Math.max(1, ...series.flatMap((s) => s.data)) * 1.15;
+    series.forEach((s, idx) => {
+      if (s.data.length < 2) return;
+      const step = w / (N - 1);
+      const x0 = w - (s.data.length - 1) * step;
+      const pts = s.data.map((v, i) => [x0 + i * step, h - 2 - Math.min(v / top, 1) * (h - 4)]);
+      g.beginPath();
+      pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.strokeStyle = s.color; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+      if (idx === 0) {
+        g.lineTo(pts[pts.length - 1][0], h); g.lineTo(pts[0][0], h); g.closePath();
+        g.fillStyle = s.color + '26'; g.fill();
+      }
+    });
+  }
+
+  const stat = (k, v) => `<div><span>${k}</span><span class="num">${v}</span></div>`;
+
+  function renderCpu(d) {
+    const t = d.cpu.total;
+    push(hist.cpu, t);
+    $('cpu-pct').textContent = num(t, 0);
+    $('cpu-sub').textContent = d.host.cpu_brand || 'CPU';
+    const cores = d.cpu.cores;
+    const avgFreq = cores.length ? cores.reduce((a, c) => a + c.freq, 0) / cores.length : 0;
+    $('cpu-aside').innerHTML = `${num(avgFreq / 1000, 2)} GHz<br>${d.host.physical_cores ?? '?'} core / ${d.host.threads} thread`;
+    chart($('cpu-chart'), [{ data: hist.cpu, color: css('--cpu') }], 100);
+    $('cores').innerHTML = cores.map((c, i) =>
+      `<div class="core"><small><span>T${i}</span><b class="num">${num(c.usage, 0)}%</b></small>` +
+      `<div class="bar"><i style="width:${Math.min(c.usage, 100)}%;background:${level(c.usage)}"></i></div></div>`).join('');
+  }
+
+  function renderMem(d) {
+    const m = d.mem, p = m.total ? m.used / m.total * 100 : 0;
+    push(hist.mem, p);
+    $('mem-pct').textContent = num(p, 0);
+    $('mem-sub').textContent = `${bytes(m.used)} dari ${bytes(m.total)}`;
+    $('mem-aside').innerHTML = `Tersedia<br>${bytes(m.available)}`;
+    chart($('mem-chart'), [{ data: hist.mem, color: css('--mem') }], 100);
+    const sp = m.swap_total ? m.swap_used / m.swap_total * 100 : 0;
+    $('mem-stats').innerHTML =
+      stat('Terpakai', bytes(m.used)) + stat('Tersedia', bytes(m.available)) +
+      stat('Total', bytes(m.total)) + stat('Page file', m.swap_total ? `${bytes(m.swap_used)} (${num(sp, 0)}%)` : '–');
+  }
+
+  function renderGpus(d) {
+    const box = $('gpus');
+    if (!d.gpus.length) {
+      box.innerHTML = `<section><h2>GPU</h2><p class="empty">GPU tidak terdeteksi. Untuk NVIDIA pastikan driver terpasang; untuk AMD/Intel data diambil dari Windows counter.</p></section>`;
+      return;
+    }
+    box.innerHTML = d.gpus.map((g, i) => {
+      const util = g.util ?? 0;
+      const arr = hist.gpu[i] || (hist.gpu[i] = []);
+      push(arr, util);
+      const memPct = g.mem_total ? (g.mem_used / g.mem_total * 100) : null;
+      const rows = [
+        stat('VRAM', g.mem_total ? `${bytes(g.mem_used)} / ${bytes(g.mem_total)}` : bytes(g.mem_used)),
+        g.mem_util != null ? stat('Beban memori', num(g.mem_util) + '%') : '',
+        g.temp != null ? stat('Suhu', num(g.temp) + ' °C') : '',
+        g.fan != null ? stat('Kipas', num(g.fan) + '%') : '',
+        g.power != null ? stat('Daya', num(g.power, 1) + ' W' + (g.power_limit ? ` / ${num(g.power_limit, 0)} W` : '')) : '',
+        g.clock_gfx != null ? stat('Clock GPU', num(g.clock_gfx) + ' MHz') : '',
+        g.clock_mem != null ? stat('Clock VRAM', num(g.clock_mem) + ' MHz') : '',
+      ].join('');
+      return `<section data-gpu="${i}">
+        <h2>GPU${d.gpus.length > 1 ? ' ' + i : ''}</h2>
+        <p class="sub">${esc(g.name || 'GPU')} · sumber: ${esc(g.source || '-')}</p>
+        <div class="readout"><span class="big num">${num(util, 0)}</span><span class="unit">%</span>
+          <span class="aside num">${g.temp != null ? num(g.temp) + ' °C' : ''}${memPct != null ? '<br>VRAM ' + num(memPct, 0) + '%' : ''}</span></div>
+        <canvas></canvas>
+        <div class="stats">${rows}</div>
+      </section>`;
+    }).join('');
+    box.querySelectorAll('section[data-gpu]').forEach((s) => {
+      chart(s.querySelector('canvas'), [{ data: hist.gpu[s.dataset.gpu], color: css('--gpu') }], 100);
+    });
+  }
+
+  function renderNet(d) {
+    const n = d.net;
+    push(hist.rx, n.rx_rate); push(hist.tx, n.tx_rate);
+    $('rx').textContent = '↓ ' + bytes(n.rx_rate) + '/s';
+    $('tx').innerHTML = '↑ ' + bytes(n.tx_rate) + '/s';
+    chart($('net-chart'), [{ data: hist.rx, color: css('--net-rx') }, { data: hist.tx, color: css('--net-tx') }]);
+    $('net-stats').innerHTML = stat('Total diterima', bytes(n.rx_total)) + stat('Total terkirim', bytes(n.tx_total));
+  }
+
+  function renderDisks(d) {
+    $('disk-list').innerHTML = d.disks.length ? d.disks.map((k) => {
+      const used = k.total - k.available, p = used / k.total * 100;
+      return `<div class="disk"><div class="row"><span>${esc(k.mount)} <span style="color:var(--muted)">${esc(k.fs)}</span></span>` +
+        `<span class="num">${bytes(used)} / ${bytes(k.total)}</span></div>` +
+        `<div class="bar"><i style="width:${p}%;background:${level(p)}"></i></div></div>`;
+    }).join('') : '<p class="empty">Tidak ada disk terbaca.</p>';
+  }
+
+  function renderProcs(d) {
+    $('procs').innerHTML = d.procs.map((p) =>
+      `<tr><td class="name">${esc(p.name)}</td><td class="r num">${p.pid}</td>` +
+      `<td class="r num">${num(p.cpu, 1)}%</td><td class="r num">${bytes(p.mem)}</td></tr>`).join('');
+  }
+
+  function render(d) {
+    if (!d || !d.cpu) return;
+    $('host').textContent = d.host.name || 'PC';
+    $('os').textContent = `${d.host.os} · menyala ${uptime(d.host.uptime)}`;
+    renderCpu(d); renderMem(d); renderGpus(d); renderNet(d); renderDisks(d); renderProcs(d);
+  }
+
+  // ------------------------------------------------ Mode game, layar penuh, layar tetap menyala
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+  };
+  let gameOn = false, gameLand = store.get('land') !== '0';
+  let wantAwake = store.get('awake') === '1', awakeMode = '';
+  let wl = null, awakeVideo = null, awakeTimer = null, gestureArmed = false;
+
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+
+  async function enterFs() {
+    const el = document.documentElement;
+    const f = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!f || fsEl()) return;
+    try { await f.call(el, { navigationUI: 'hide' }); } catch (_) {}
+  }
+  async function exitFs() {
+    const f = document.exitFullscreen || document.webkitExitFullscreen;
+    if (f && fsEl()) { try { await f.call(document); } catch (_) {} }
+  }
+  async function applyOrientation() {
+    try {
+      if (gameOn && gameLand && fsEl()) await screen.orientation.lock('landscape');
+      else screen.orientation.unlock();
+    } catch (_) {}
+  }
+
+  // Wake Lock asli: hanya ada di HTTPS atau localhost.
+  // Di http://192.168.x.x browser menyembunyikannya, jadi dipakai video tak terlihat sebagai cadangan.
+  function stopVideo() {
+    clearInterval(awakeTimer); awakeTimer = null;
+    if (awakeVideo) { awakeVideo.pause(); awakeVideo.srcObject = null; awakeVideo.remove(); awakeVideo = null; }
+  }
+  async function startVideo() {
+    if (!awakeVideo) {
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      if (!c.captureStream) { awakeMode = ''; return; }
+      const g = c.getContext('2d'); let t = 0;
+      const tick = () => { t ^= 1; g.fillStyle = t ? '#101820' : '#101821'; g.fillRect(0, 0, 32, 32); };
+      tick(); awakeTimer = setInterval(tick, 250);
+      const v = document.createElement('video');
+      v.className = 'keepawake'; v.muted = true; v.loop = true; v.playsInline = true;
+      v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.setAttribute('aria-hidden', 'true');
+      v.srcObject = c.captureStream(4);
+      document.body.appendChild(v);
+      awakeVideo = v;
+    }
+    try { await awakeVideo.play(); awakeMode = 'cadangan'; }
+    catch (_) { awakeMode = ''; armGesture(); }
+  }
+  function armGesture() {
+    if (gestureArmed) return;
+    gestureArmed = true;
+    addEventListener('pointerdown', () => { gestureArmed = false; acquireAwake(); }, { once: true });
+  }
+  async function acquireAwake() {
+    if (!wantAwake) return;
+    if ('wakeLock' in navigator) {
+      try {
+        if (!wl) {
+          wl = await navigator.wakeLock.request('screen');
+          wl.addEventListener('release', () => { wl = null; if (awakeMode === 'Wake Lock') { awakeMode = ''; updateTools(); } });
+        }
+        awakeMode = 'Wake Lock'; stopVideo(); updateTools(); return;
+      } catch (_) { /* gagal (tab tersembunyi / baterai hemat): coba cadangan */ }
+    }
+    await startVideo();
+    updateTools();
+  }
+  function releaseAwake() {
+    if (wl) { wl.release().catch(() => {}); wl = null; }
+    stopVideo(); awakeMode = '';
+  }
+  function toggleAwake() {
+    wantAwake = !wantAwake;
+    store.set('awake', wantAwake ? '1' : '0');
+    if (wantAwake) acquireAwake(); else releaseAwake();
+    updateTools();
+  }
+
+  function updateTools() {
+    const fs = !!fsEl();
+    const bf = $('btn-full'), ba = $('btn-awake');
+    bf.setAttribute('aria-pressed', fs); bf.textContent = fs ? 'Keluar layar penuh' : 'Layar penuh';
+    ba.setAttribute('aria-pressed', wantAwake);
+    ba.textContent = wantAwake ? 'Layar menyala' + (awakeMode ? ' · ' + awakeMode : ' · ketuk layar') : 'Layar tetap menyala';
+    const bg = $('btn-hud'), br = $('btn-rot');
+    bg.setAttribute('aria-pressed', gameOn); bg.textContent = gameOn ? 'Keluar mode game' : 'Mode game';
+    br.hidden = !gameOn; br.setAttribute('aria-pressed', gameLand);
+    br.textContent = gameLand ? 'Landscape: aktif' : 'Landscape: mati';
+    const note = $('awake-note');
+    const noNative = !('wakeLock' in navigator);
+    note.hidden = !(wantAwake && noNative);
+    if (!note.hidden) {
+      const scheme = navigator.brave ? 'brave' : 'chrome';
+      const name = navigator.brave ? 'Brave' : 'Chrome';
+      note.innerHTML = 'Wake Lock dinonaktifkan browser di alamat http://, jadi dipakai cara cadangan. ' +
+        'Paling andal: di ' + name + ' buka <code>' + scheme + '://flags/#unsafely-treat-insecure-origin-as-secure</code>, ' +
+        'isi <code>' + esc(location.origin) + '</code>, pilih Enabled, lalu Relaunch.';
+    }
+  }
+
+  // Mode game = dashboard lengkap yang sama, hanya layar penuh + landscape + layar tetap menyala.
+  async function enterGame() {
+    gameOn = true;
+    document.body.classList.add('game');
+    await enterFs();
+    await applyOrientation();
+    if (!wantAwake) { wantAwake = true; store.set('awake', '1'); }
+    acquireAwake();
+    updateTools();
+  }
+  function exitGame() {
+    gameOn = false;
+    document.body.classList.remove('game');
+    applyOrientation(); exitFs(); updateTools();
+  }
+
+  $('btn-hud').addEventListener('click', () => { if (gameOn) exitGame(); else enterGame(); });
+  $('btn-rot').addEventListener('click', () => {
+    gameLand = !gameLand; store.set('land', gameLand ? '1' : '0');
+    applyOrientation(); updateTools();
+  });
+  $('btn-full').addEventListener('click', () => { if (fsEl()) exitFs(); else enterFs(); });
+  $('btn-awake').addEventListener('click', toggleAwake);
+  if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) {
+    $('btn-full').disabled = true; $('btn-full').textContent = 'Layar penuh tidak didukung';
+  }
+  for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) {
+    document.addEventListener(ev, () => { updateTools(); applyOrientation(); });
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) acquireAwake(); });
+  if (wantAwake) acquireAwake();
+  updateTools();
+
+  // WebSocket dengan sambung ulang otomatis
+  function setStatus(on) {
+    $('dot').classList.toggle('on', on);
+    $('conn').textContent = on ? 'Langsung' : 'Terputus';
+  }
+  let sock = null, timer = null;
+  function connect() {
+    if (sock && sock.readyState <= 1) return; // sudah tersambung / sedang menyambung
+    clearTimeout(timer);
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = sock = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onopen = () => setStatus(true);
+    ws.onmessage = (e) => { try { render(JSON.parse(e.data)); } catch (_) {} };
+    ws.onclose = () => { setStatus(false); timer = setTimeout(connect, 1500); };
+    ws.onerror = () => ws.close();
+  }
+  connect();
+
+  // Android sering menidurkan tab: sambung ulang saat tab aktif lagi
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) connect();
+  });
+})();
+</script>
+</body>
+</html>
