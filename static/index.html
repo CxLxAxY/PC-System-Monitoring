@@ -1,22 +1,25 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1720">
-<title>Monitor PC</title>
+<title>PC Monitor</title>
 <style>
   :root {
     --bg: #0f1720;
     --panel: #16212d;
+    --inset: #0f1720;
     --line: #243445;
     --text: #e8eef5;
     --muted: #8fa3b8;
     --cpu: #4cc9f0;
     --mem: #f5b942;
     --gpu: #ff7a90;
-    --net-rx: #7be0a4;
-    --net-tx: #b79cff;
+    --temp: #ff9f5a;
+    --disk: #5fb3ff;
+    --rx: #7be0a4;
+    --tx: #b79cff;
     --ok: #7be0a4;
     --warn: #f5b942;
     --hot: #ff6b6b;
@@ -32,26 +35,31 @@
   }
   .num { font-variant-numeric: tabular-nums; }
 
-  header {
-    display: flex; justify-content: space-between; align-items: flex-start;
-    gap: 12px; margin: 4px 2px 14px;
-  }
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 4px 2px 14px; }
   header h1 { font-size: 18px; margin: 0; font-weight: 650; }
   header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
   .status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; padding-top: 3px; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--hot); }
   .dot.on { background: var(--ok); }
 
-  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); }
-  section {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 14px;
-    min-width: 0;
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  button.tool {
+    appearance: none; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    font: inherit; font-size: 13.5px; padding: 8px 12px; min-height: 40px; border-radius: 8px; cursor: pointer;
   }
+  button.tool[aria-pressed="true"] { border-color: var(--cpu); color: var(--cpu); }
+  button.tool:focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
+  button.tool:disabled { opacity: .5; cursor: default; }
+  .tool-note { margin: -4px 2px 12px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+  .tool-note code { color: var(--text); }
+  .keepawake { position: fixed; right: 0; bottom: 0; width: 240px; height: 160px; opacity: .01; pointer-events: none; z-index: -1; }
+
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
   section h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
   .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; overflow-wrap: anywhere; }
+  .wide { grid-column: 1 / -1; }
+  .empty { color: var(--muted); font-size: 13.5px; margin: 8px 0 0; }
 
   .readout { display: flex; align-items: baseline; gap: 6px; }
   .readout .big { font-size: 40px; font-weight: 700; line-height: 1; letter-spacing: -0.5px; }
@@ -59,17 +67,33 @@
   .readout .aside { margin-left: auto; color: var(--muted); font-size: 13px; text-align: right; }
 
   canvas { width: 100%; height: 78px; display: block; margin: 10px 0 8px; }
+  canvas.short { height: 52px; margin: 6px 0; }
+  .cap { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+  .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -0.5px; }
 
   .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 14px; margin-top: 4px; }
   .stats div { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; border-bottom: 1px solid var(--line); padding: 3px 0; }
   .stats span:first-child { color: var(--muted); }
 
   .cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 10px; }
-  .core { background: #0f1720; border-radius: 6px; padding: 5px 6px 6px; }
+  .core { background: var(--inset); border-radius: 6px; padding: 5px 6px 6px; }
   .core small { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; }
   .core b { font-weight: 600; font-size: 12.5px; }
   .bar { height: 5px; background: var(--line); border-radius: 3px; margin-top: 4px; overflow: hidden; }
   .bar i { display: block; height: 100%; border-radius: 3px; }
+
+  .temp { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .temp-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .temp-head .lbl { color: var(--muted); font-size: 13px; }
+  .temp-head .val { font-size: 28px; font-weight: 700; }
+  .temp-head .val small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+  .temp-meta { color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 4px 0 2px; }
+  .kpi { background: var(--inset); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .kpi small { display: block; color: var(--muted); font-size: 12px; }
+  .kpi b { display: block; font-size: 22px; font-weight: 650; line-height: 1.2; white-space: nowrap; }
+  .kpi b span { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 3px; }
 
   .disk { margin-top: 10px; }
   .disk .row { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
@@ -82,19 +106,7 @@
   th.r, td.r { text-align: right; }
   td.name { max-width: 0; width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-
-  .tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
-  button.tool {
-    appearance: none; border: 1px solid var(--line); background: var(--panel); color: var(--text);
-    font: inherit; font-size: 13.5px; padding: 8px 12px; min-height: 40px; border-radius: 8px; cursor: pointer;
-  }
-  button.tool[aria-pressed="true"] { border-color: var(--cpu); color: var(--cpu); }
-  button.tool:focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
-  .tool-note { margin: -4px 2px 12px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
-  .tool-note code { color: var(--text); }
-  .keepawake { position: fixed; right: 0; bottom: 0; width: 240px; height: 160px; opacity: .01; pointer-events: none; z-index: -1; }
-
-  /* Mode game: isi dashboard sama persis, hanya tata letak dipadatkan untuk landscape layar penuh */
+  /* Game mode: same content as the normal dashboard, only a denser layout for landscape fullscreen */
   body.game {
     font-size: 14px;
     padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
@@ -110,13 +122,14 @@
   body.game .readout .big { font-size: 32px; }
   body.game .readout .aside { font-size: 12px; }
   body.game canvas { height: 56px; margin: 6px 0; }
+  body.game canvas.short { height: 40px; }
   body.game .cores { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 4px; margin-top: 6px; }
   body.game .stats { gap: 2px 12px; }
   body.game .stats div { font-size: 12.5px; padding: 2px 0; }
+  body.game .kpis { gap: 6px; }
+  body.game .kpi { padding: 6px 8px; }
+  body.game .kpi b { font-size: 18px; }
   body.game table { font-size: 12.5px; }
-
-  .empty { color: var(--muted); font-size: 13.5px; }
-  .wide { grid-column: 1 / -1; }
 
   @media (prefers-reduced-motion: no-preference) {
     .bar i { transition: width .35s ease; }
@@ -126,23 +139,23 @@
 <body>
 <header>
   <div>
-    <h1 id="host">Menghubungkan…</h1>
+    <h1 id="host">Connecting…</h1>
     <p id="os"></p>
   </div>
-  <div class="status"><span class="dot" id="dot"></span><span id="conn">Terputus</span></div>
+  <div class="status"><span class="dot" id="dot"></span><span id="conn">Disconnected</span></div>
 </header>
 
 <div class="tools">
-  <button class="tool" id="btn-hud" aria-pressed="false">Mode game</button>
-  <button class="tool" id="btn-full" aria-pressed="false">Layar penuh</button>
-  <button class="tool" id="btn-awake" aria-pressed="false">Layar tetap menyala</button>
-  <button class="tool" id="btn-rot" aria-pressed="true" hidden>Landscape: aktif</button>
+  <button class="tool" id="btn-game" aria-pressed="false">Game mode</button>
+  <button class="tool" id="btn-full" aria-pressed="false">Fullscreen</button>
+  <button class="tool" id="btn-awake" aria-pressed="false">Keep screen on</button>
+  <button class="tool" id="btn-rot" aria-pressed="true" hidden>Landscape: on</button>
 </div>
 <p class="tool-note" id="awake-note" hidden></p>
 
 <main class="grid">
   <section id="cpu">
-    <h2>Prosesor</h2>
+    <h2>Processor</h2>
     <p class="sub" id="cpu-sub">—</p>
     <div class="readout">
       <span class="big num" id="cpu-pct">–</span><span class="unit">%</span>
@@ -153,7 +166,7 @@
   </section>
 
   <section id="mem">
-    <h2>Memori</h2>
+    <h2>Memory</h2>
     <p class="sub" id="mem-sub">—</p>
     <div class="readout">
       <span class="big num" id="mem-pct">–</span><span class="unit">%</span>
@@ -164,10 +177,11 @@
   </section>
 
   <div id="gpus" style="display:contents"></div>
+  <div id="diskperf" style="display:contents"></div>
 
   <section id="net">
-    <h2>Jaringan</h2>
-    <p class="sub">Semua adapter, per detik</p>
+    <h2>Network</h2>
+    <p class="sub">All adapters, per second</p>
     <div class="readout">
       <span class="big num" id="rx" style="font-size:30px">–</span>
       <span class="aside num" id="tx"></span>
@@ -177,15 +191,16 @@
   </section>
 
   <section id="disks">
-    <h2>Penyimpanan</h2>
-    <div id="disk-list"><p class="empty">Menunggu data…</p></div>
+    <h2>Storage</h2>
+    <p class="sub">Capacity per volume</p>
+    <div id="disk-list"><p class="empty">Waiting for data…</p></div>
   </section>
 
   <section class="wide">
-    <h2>Proses teratas</h2>
-    <p class="sub">Diurutkan berdasarkan pemakaian CPU</p>
+    <h2>Top processes</h2>
+    <p class="sub">Sorted by CPU usage</p>
     <table>
-      <thead><tr><th>Nama</th><th class="r">PID</th><th class="r">CPU</th><th class="r">Memori</th></tr></thead>
+      <thead><tr><th>Name</th><th class="r">PID</th><th class="r">CPU</th><th class="r">Memory</th></tr></thead>
       <tbody id="procs"></tbody>
     </table>
   </section>
@@ -195,8 +210,9 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const N = 90; // titik riwayat (≈ 90 detik)
-  const hist = { cpu: [], mem: [], rx: [], tx: [], gpu: {} };
+  const N = 90; // history points (about 90 seconds)
+  const hist = { cpu: [], mem: [], rx: [], tx: [], gpu: {}, temp: {}, disk: {} };
+  const peak = {}; // highest GPU temperature seen since the page was opened
 
   const push = (a, v) => { a.push(v); if (a.length > N) a.shift(); };
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -211,11 +227,12 @@
   }
   function uptime(s) {
     const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-    return (d ? d + 'h ' : '') + h + 'j ' + m + 'm';
+    return (d ? d + 'd ' : '') + h + 'h ' + m + 'm';
   }
   const level = (p) => p >= 90 ? css('--hot') : p >= 70 ? css('--warn') : css('--ok');
+  const tempColor = (t, slow) => t >= (slow || 90) - 5 ? css('--hot') : t >= 75 ? css('--warn') : css('--ok');
 
-  // Grafik garis sederhana di canvas (tanpa library, jadi tetap jalan tanpa internet)
+  // Simple canvas line chart (no library, so it also works offline)
   function chart(cv, series, max) {
     const dpr = window.devicePixelRatio || 1;
     const w = cv.clientWidth, h = cv.clientHeight;
@@ -249,6 +266,7 @@
 
   const stat = (k, v) => `<div><span>${k}</span><span class="num">${v}</span></div>`;
 
+  // ------------------------------------------------------------------ CPU / memory
   function renderCpu(d) {
     const t = d.cpu.total;
     push(hist.cpu, t);
@@ -256,7 +274,7 @@
     $('cpu-sub').textContent = d.host.cpu_brand || 'CPU';
     const cores = d.cpu.cores;
     const avgFreq = cores.length ? cores.reduce((a, c) => a + c.freq, 0) / cores.length : 0;
-    $('cpu-aside').innerHTML = `${num(avgFreq / 1000, 2)} GHz<br>${d.host.physical_cores ?? '?'} core / ${d.host.threads} thread`;
+    $('cpu-aside').innerHTML = `${num(avgFreq / 1000, 2)} GHz<br>${d.host.physical_cores ?? '?'} cores / ${d.host.threads} threads`;
     chart($('cpu-chart'), [{ data: hist.cpu, color: css('--cpu') }], 100);
     $('cores').innerHTML = cores.map((c, i) =>
       `<div class="core"><small><span>T${i}</span><b class="num">${num(c.usage, 0)}%</b></small>` +
@@ -267,56 +285,131 @@
     const m = d.mem, p = m.total ? m.used / m.total * 100 : 0;
     push(hist.mem, p);
     $('mem-pct').textContent = num(p, 0);
-    $('mem-sub').textContent = `${bytes(m.used)} dari ${bytes(m.total)}`;
-    $('mem-aside').innerHTML = `Tersedia<br>${bytes(m.available)}`;
+    $('mem-sub').textContent = `${bytes(m.used)} of ${bytes(m.total)}`;
+    $('mem-aside').innerHTML = `Available<br>${bytes(m.available)}`;
     chart($('mem-chart'), [{ data: hist.mem, color: css('--mem') }], 100);
     const sp = m.swap_total ? m.swap_used / m.swap_total * 100 : 0;
     $('mem-stats').innerHTML =
-      stat('Terpakai', bytes(m.used)) + stat('Tersedia', bytes(m.available)) +
+      stat('Used', bytes(m.used)) + stat('Available', bytes(m.available)) +
       stat('Total', bytes(m.total)) + stat('Page file', m.swap_total ? `${bytes(m.swap_used)} (${num(sp, 0)}%)` : '–');
   }
 
+  // ------------------------------------------------------------------ GPU
   function renderGpus(d) {
     const box = $('gpus');
     if (!d.gpus.length) {
-      box.innerHTML = `<section><h2>GPU</h2><p class="empty">GPU tidak terdeteksi. Untuk NVIDIA pastikan driver terpasang; untuk AMD/Intel data diambil dari Windows counter.</p></section>`;
+      box.innerHTML = `<section><h2>GPU</h2><p class="empty">No GPU detected. For NVIDIA, make sure the driver is installed. For AMD/Intel, data comes from Windows performance counters.</p></section>`;
       return;
     }
     box.innerHTML = d.gpus.map((g, i) => {
       const util = g.util ?? 0;
-      const arr = hist.gpu[i] || (hist.gpu[i] = []);
-      push(arr, util);
+      push(hist.gpu[i] || (hist.gpu[i] = []), util);
+      const hasTemp = g.temp != null;
+      if (hasTemp) {
+        push(hist.temp[i] || (hist.temp[i] = []), g.temp);
+        peak[i] = Math.max(peak[i] || 0, g.temp);
+      }
       const memPct = g.mem_total ? (g.mem_used / g.mem_total * 100) : null;
+
+      let tempBlock;
+      if (hasTemp) {
+        const tc = tempColor(g.temp, g.temp_slowdown);
+        tempBlock = `<div class="temp">
+          <div class="temp-head"><span class="lbl">Temperature</span>
+            <span class="val num" style="color:${tc}">${num(g.temp, 0)}<small>°C</small></span></div>
+          <canvas class="short" data-c="temp"></canvas>
+          <div class="temp-meta num">Peak ${num(peak[i], 0)} °C${g.temp_slowdown ? ' · throttles at ' + num(g.temp_slowdown, 0) + ' °C' : ''}</div>
+        </div>`;
+      } else if (g.source === 'NVML') {
+        tempBlock = `<p class="empty">This GPU does not report a temperature.</p>`;
+      } else {
+        tempBlock = `<p class="empty">Temperature is not available: Windows does not expose AMD/Intel GPU temperature to apps without vendor tools. NVIDIA GPUs report it automatically.</p>`;
+      }
+
       const rows = [
         stat('VRAM', g.mem_total ? `${bytes(g.mem_used)} / ${bytes(g.mem_total)}` : bytes(g.mem_used)),
-        g.mem_util != null ? stat('Beban memori', num(g.mem_util) + '%') : '',
-        g.temp != null ? stat('Suhu', num(g.temp) + ' °C') : '',
-        g.fan != null ? stat('Kipas', num(g.fan) + '%') : '',
-        g.power != null ? stat('Daya', num(g.power, 1) + ' W' + (g.power_limit ? ` / ${num(g.power_limit, 0)} W` : '')) : '',
-        g.clock_gfx != null ? stat('Clock GPU', num(g.clock_gfx) + ' MHz') : '',
-        g.clock_mem != null ? stat('Clock VRAM', num(g.clock_mem) + ' MHz') : '',
+        g.mem_util != null ? stat('Memory controller', num(g.mem_util) + '%') : '',
+        g.fan != null ? stat('Fan', num(g.fan) + '%') : '',
+        g.power != null ? stat('Power', num(g.power, 1) + ' W' + (g.power_limit ? ` / ${num(g.power_limit, 0)} W` : '')) : '',
+        g.clock_gfx != null ? stat('GPU clock', num(g.clock_gfx) + ' MHz') : '',
+        g.clock_mem != null ? stat('VRAM clock', num(g.clock_mem) + ' MHz') : '',
       ].join('');
+
       return `<section data-gpu="${i}">
         <h2>GPU${d.gpus.length > 1 ? ' ' + i : ''}</h2>
-        <p class="sub">${esc(g.name || 'GPU')} · sumber: ${esc(g.source || '-')}</p>
+        <p class="sub">${esc(g.name || 'GPU')} · source: ${esc(g.source || '-')}</p>
         <div class="readout"><span class="big num">${num(util, 0)}</span><span class="unit">%</span>
-          <span class="aside num">${g.temp != null ? num(g.temp) + ' °C' : ''}${memPct != null ? '<br>VRAM ' + num(memPct, 0) + '%' : ''}</span></div>
-        <canvas></canvas>
+          <span class="aside num">${memPct != null ? 'VRAM ' + num(memPct, 0) + '%' : ''}</span></div>
+        <canvas data-c="util"></canvas>
+        ${tempBlock}
         <div class="stats">${rows}</div>
       </section>`;
     }).join('');
+
     box.querySelectorAll('section[data-gpu]').forEach((s) => {
-      chart(s.querySelector('canvas'), [{ data: hist.gpu[s.dataset.gpu], color: css('--gpu') }], 100);
+      const i = s.dataset.gpu;
+      const cu = s.querySelector('canvas[data-c="util"]');
+      const ct = s.querySelector('canvas[data-c="temp"]');
+      if (cu) chart(cu, [{ data: hist.gpu[i], color: css('--gpu') }], 100);
+      if (ct) chart(ct, [{ data: hist.temp[i] || [], color: css('--temp') }], 100);
     });
   }
 
+  // ------------------------------------------------------------------ Disk performance
+  function diskLabel(n) {
+    const m = String(n).match(/^(\d+)\s*(.*)$/);
+    if (!m) return String(n);
+    const letters = m[2].toUpperCase().replace(/\s+/g, ' ').trim();
+    return 'Disk ' + m[1] + (letters ? ' (' + letters + ')' : '');
+  }
+  const kpi = (label, value, unit, color) =>
+    `<div class="kpi"><small>${label}</small><b class="num"${color ? ` style="color:${color}"` : ''}>${value}<span>${unit}</span></b></div>`;
+
+  function renderDiskPerf(d) {
+    const box = $('diskperf');
+    const list = d.disk_perf || [];
+    if (!list.length) {
+      box.innerHTML = `<section><h2>Disk performance</h2><p class="empty">Waiting for data… This needs the Windows performance counters (PhysicalDisk).</p></section>`;
+      return;
+    }
+    box.innerHTML = list.map((k) => {
+      const h = hist.disk[k.name] || (hist.disk[k.name] = { a: [], r: [], w: [] });
+      push(h.a, k.active); push(h.r, k.read); push(h.w, k.write);
+      const respColor = k.resp_ms >= 100 ? css('--hot') : k.resp_ms >= 20 ? css('--warn') : null;
+      const respDigits = k.resp_ms < 10 ? 2 : 1;
+      return `<section data-disk="${esc(k.name)}">
+        <h2>${esc(diskLabel(k.name))}</h2>
+        <p class="sub">Physical disk performance</p>
+        <div class="kpis">
+          ${kpi('Active time', num(k.active, 0), '%', level(k.active))}
+          ${kpi('Avg response time', num(k.resp_ms, respDigits), 'ms', respColor)}
+          ${kpi('Read speed', bytes(k.read), '/s', null)}
+          ${kpi('Write speed', bytes(k.write), '/s', null)}
+        </div>
+        <p class="cap"><span><i class="sw" style="background:${css('--disk')}"></i>Active time</span></p>
+        <canvas class="short" data-c="a"></canvas>
+        <p class="cap"><span><i class="sw" style="background:${css('--rx')}"></i>Read</span>
+          <span><i class="sw" style="background:${css('--tx')}"></i>Write</span></p>
+        <canvas class="short" data-c="rw"></canvas>
+      </section>`;
+    }).join('');
+
+    box.querySelectorAll('section[data-disk]').forEach((s) => {
+      const h = hist.disk[s.dataset.disk];
+      if (!h) return;
+      chart(s.querySelector('canvas[data-c="a"]'), [{ data: h.a, color: css('--disk') }], 100);
+      chart(s.querySelector('canvas[data-c="rw"]'), [{ data: h.r, color: css('--rx') }, { data: h.w, color: css('--tx') }]);
+    });
+  }
+
+  // ------------------------------------------------------------------ Network / storage / processes
   function renderNet(d) {
     const n = d.net;
     push(hist.rx, n.rx_rate); push(hist.tx, n.tx_rate);
     $('rx').textContent = '↓ ' + bytes(n.rx_rate) + '/s';
-    $('tx').innerHTML = '↑ ' + bytes(n.tx_rate) + '/s';
-    chart($('net-chart'), [{ data: hist.rx, color: css('--net-rx') }, { data: hist.tx, color: css('--net-tx') }]);
-    $('net-stats').innerHTML = stat('Total diterima', bytes(n.rx_total)) + stat('Total terkirim', bytes(n.tx_total));
+    $('tx').textContent = '↑ ' + bytes(n.tx_rate) + '/s';
+    chart($('net-chart'), [{ data: hist.rx, color: css('--rx') }, { data: hist.tx, color: css('--tx') }]);
+    $('net-stats').innerHTML = stat('Total received', bytes(n.rx_total)) + stat('Total sent', bytes(n.tx_total));
   }
 
   function renderDisks(d) {
@@ -325,7 +418,7 @@
       return `<div class="disk"><div class="row"><span>${esc(k.mount)} <span style="color:var(--muted)">${esc(k.fs)}</span></span>` +
         `<span class="num">${bytes(used)} / ${bytes(k.total)}</span></div>` +
         `<div class="bar"><i style="width:${p}%;background:${level(p)}"></i></div></div>`;
-    }).join('') : '<p class="empty">Tidak ada disk terbaca.</p>';
+    }).join('') : '<p class="empty">No disks found.</p>';
   }
 
   function renderProcs(d) {
@@ -337,11 +430,12 @@
   function render(d) {
     if (!d || !d.cpu) return;
     $('host').textContent = d.host.name || 'PC';
-    $('os').textContent = `${d.host.os} · menyala ${uptime(d.host.uptime)}`;
-    renderCpu(d); renderMem(d); renderGpus(d); renderNet(d); renderDisks(d); renderProcs(d);
+    $('os').textContent = `${d.host.os} · up ${uptime(d.host.uptime)}`;
+    renderCpu(d); renderMem(d); renderGpus(d); renderDiskPerf(d);
+    renderNet(d); renderDisks(d); renderProcs(d);
   }
 
-  // ------------------------------------------------ Mode game, layar penuh, layar tetap menyala
+  // ------------------------------------------------ Game mode, fullscreen, keep screen on
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
@@ -369,8 +463,8 @@
     } catch (_) {}
   }
 
-  // Wake Lock asli: hanya ada di HTTPS atau localhost.
-  // Di http://192.168.x.x browser menyembunyikannya, jadi dipakai video tak terlihat sebagai cadangan.
+  // Native Wake Lock only exists on HTTPS or localhost. On http://192.168.x.x the browser
+  // hides it, so an invisible looping video is used as a fallback.
   function stopVideo() {
     clearInterval(awakeTimer); awakeTimer = null;
     if (awakeVideo) { awakeVideo.pause(); awakeVideo.srcObject = null; awakeVideo.remove(); awakeVideo = null; }
@@ -389,7 +483,7 @@
       document.body.appendChild(v);
       awakeVideo = v;
     }
-    try { await awakeVideo.play(); awakeMode = 'cadangan'; }
+    try { await awakeVideo.play(); awakeMode = 'fallback'; }
     catch (_) { awakeMode = ''; armGesture(); }
   }
   function armGesture() {
@@ -406,7 +500,7 @@
           wl.addEventListener('release', () => { wl = null; if (awakeMode === 'Wake Lock') { awakeMode = ''; updateTools(); } });
         }
         awakeMode = 'Wake Lock'; stopVideo(); updateTools(); return;
-      } catch (_) { /* gagal (tab tersembunyi / baterai hemat): coba cadangan */ }
+      } catch (_) { /* failed (hidden tab / battery saver): try the fallback */ }
     }
     await startVideo();
     updateTools();
@@ -424,27 +518,26 @@
 
   function updateTools() {
     const fs = !!fsEl();
-    const bf = $('btn-full'), ba = $('btn-awake');
-    bf.setAttribute('aria-pressed', fs); bf.textContent = fs ? 'Keluar layar penuh' : 'Layar penuh';
+    const bf = $('btn-full'), ba = $('btn-awake'), bg = $('btn-game'), br = $('btn-rot');
+    bf.setAttribute('aria-pressed', fs); bf.textContent = fs ? 'Exit fullscreen' : 'Fullscreen';
     ba.setAttribute('aria-pressed', wantAwake);
-    ba.textContent = wantAwake ? 'Layar menyala' + (awakeMode ? ' · ' + awakeMode : ' · ketuk layar') : 'Layar tetap menyala';
-    const bg = $('btn-hud'), br = $('btn-rot');
-    bg.setAttribute('aria-pressed', gameOn); bg.textContent = gameOn ? 'Keluar mode game' : 'Mode game';
+    ba.textContent = wantAwake ? 'Screen on' + (awakeMode ? ' · ' + awakeMode : ' · tap screen') : 'Keep screen on';
+    bg.setAttribute('aria-pressed', gameOn); bg.textContent = gameOn ? 'Exit game mode' : 'Game mode';
     br.hidden = !gameOn; br.setAttribute('aria-pressed', gameLand);
-    br.textContent = gameLand ? 'Landscape: aktif' : 'Landscape: mati';
+    br.textContent = gameLand ? 'Landscape: on' : 'Landscape: off';
     const note = $('awake-note');
     const noNative = !('wakeLock' in navigator);
     note.hidden = !(wantAwake && noNative);
     if (!note.hidden) {
       const scheme = navigator.brave ? 'brave' : 'chrome';
       const name = navigator.brave ? 'Brave' : 'Chrome';
-      note.innerHTML = 'Wake Lock dinonaktifkan browser di alamat http://, jadi dipakai cara cadangan. ' +
-        'Paling andal: di ' + name + ' buka <code>' + scheme + '://flags/#unsafely-treat-insecure-origin-as-secure</code>, ' +
-        'isi <code>' + esc(location.origin) + '</code>, pilih Enabled, lalu Relaunch.';
+      note.innerHTML = 'The browser disables Wake Lock on http:// addresses, so a fallback is used. ' +
+        'Most reliable fix: in ' + name + ' open <code>' + scheme + '://flags/#unsafely-treat-insecure-origin-as-secure</code>, ' +
+        'enter <code>' + esc(location.origin) + '</code>, choose Enabled, then Relaunch.';
     }
   }
 
-  // Mode game = dashboard lengkap yang sama, hanya layar penuh + landscape + layar tetap menyala.
+  // Game mode = the same full dashboard, in fullscreen, landscape, with the screen kept on.
   async function enterGame() {
     gameOn = true;
     document.body.classList.add('game');
@@ -460,7 +553,7 @@
     applyOrientation(); exitFs(); updateTools();
   }
 
-  $('btn-hud').addEventListener('click', () => { if (gameOn) exitGame(); else enterGame(); });
+  $('btn-game').addEventListener('click', () => { if (gameOn) exitGame(); else enterGame(); });
   $('btn-rot').addEventListener('click', () => {
     gameLand = !gameLand; store.set('land', gameLand ? '1' : '0');
     applyOrientation(); updateTools();
@@ -468,7 +561,7 @@
   $('btn-full').addEventListener('click', () => { if (fsEl()) exitFs(); else enterFs(); });
   $('btn-awake').addEventListener('click', toggleAwake);
   if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)) {
-    $('btn-full').disabled = true; $('btn-full').textContent = 'Layar penuh tidak didukung';
+    $('btn-full').disabled = true; $('btn-full').textContent = 'Fullscreen not supported';
   }
   for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) {
     document.addEventListener(ev, () => { updateTools(); applyOrientation(); });
@@ -477,14 +570,14 @@
   if (wantAwake) acquireAwake();
   updateTools();
 
-  // WebSocket dengan sambung ulang otomatis
+  // ------------------------------------------------ WebSocket with automatic reconnect
   function setStatus(on) {
     $('dot').classList.toggle('on', on);
-    $('conn').textContent = on ? 'Langsung' : 'Terputus';
+    $('conn').textContent = on ? 'Live' : 'Disconnected';
   }
   let sock = null, timer = null;
   function connect() {
-    if (sock && sock.readyState <= 1) return; // sudah tersambung / sedang menyambung
+    if (sock && sock.readyState <= 1) return; // already connected or connecting
     clearTimeout(timer);
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = sock = new WebSocket(`${proto}://${location.host}/ws`);
@@ -495,10 +588,8 @@
   }
   connect();
 
-  // Android sering menidurkan tab: sambung ulang saat tab aktif lagi
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) connect();
-  });
+  // Android often suspends background tabs: reconnect when the tab becomes active again
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) connect(); });
 })();
 </script>
 </body>

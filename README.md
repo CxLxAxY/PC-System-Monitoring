@@ -1,176 +1,194 @@
 # gpu-monitor
 
-Monitor CPU, memori, GPU, jaringan, disk, dan proses di PC Windows secara realtime, dengan dashboard web yang bisa dibuka dari browser HP Android di jaringan WiFi yang sama. Ditulis dengan Rust (axum + WebSocket), tanpa library JavaScript eksternal, jadi dashboard tetap jalan tanpa internet.
+Realtime CPU, memory, GPU, disk, network and process monitor for Windows PCs, with a web dashboard you can open from an Android phone on the same WiFi network. Written in Rust (axum + WebSocket). The dashboard has no external JavaScript dependencies, so it works without internet access.
 
 Target: Windows 10 amd64.
 
-## Fitur
+## Features
 
-- **CPU:** pemakaian total dan per-thread, frekuensi, nama prosesor, jumlah core dan thread.
-- **Memori:** terpakai, tersedia, total, dan page file.
-- **GPU NVIDIA** (lewat NVML): utilisasi, beban memori, VRAM, suhu, kipas, daya (dan batas daya), clock GPU dan VRAM. Mendukung lebih dari satu GPU.
-- **GPU AMD/Intel** (lewat Windows performance counter): utilisasi dan VRAM terpakai.
-- **Jaringan:** kecepatan unduh/unggah dan total data.
-- **Penyimpanan:** kapasitas dan pemakaian tiap drive.
-- **Proses teratas:** 8 proses dengan CPU tertinggi, beserta PID dan memori.
-- **Grafik riwayat** sekitar 90 detik untuk CPU, memori, GPU, dan jaringan.
-- **Mode game:** layar penuh, landscape, dan layar HP tetap menyala, dengan isi dashboard yang sama.
-- Sambung ulang otomatis kalau koneksi terputus.
+- **CPU:** total and per-thread usage, frequency, CPU name, core and thread count.
+- **Memory:** used, available, total and page file.
+- **GPU (NVIDIA, via NVML):** utilization, memory controller load, VRAM, **temperature** (with history chart, session peak and throttle threshold), fan speed, power draw and limit, graphics and memory clocks. Multiple GPUs are supported.
+- **GPU (AMD/Intel, via Windows performance counters):** utilization and VRAM usage. Temperature is not available (see [Notes](#notes)).
+- **Disk performance** for every physical disk: **active time**, **average response time**, **read speed** and **write speed**, with history charts.
+- **Storage:** capacity and usage per volume.
+- **Network:** download/upload speed and totals.
+- **Top processes:** the 8 processes using the most CPU, with PID and memory.
+- **History charts** covering about 90 seconds.
+- **Game mode:** fullscreen, landscape and screen-always-on, showing the same details as the normal dashboard.
+- Automatic reconnect when the connection drops.
 
-## Struktur proyek
+## Project layout
 
 ```
 gpu-monitor/
 ├── Cargo.toml
 ├── README.md
 ├── src/
-│   └── main.rs        # sampler data + server HTTP/WebSocket
+│   └── main.rs        # data sampler + HTTP/WebSocket server
 └── static/
-    └── index.html     # dashboard (HTML, CSS, JS dalam satu file, ikut dikompilasi ke binary)
+    └── index.html     # dashboard (HTML, CSS and JS in one file, compiled into the binary)
 ```
 
-`index.html` dimasukkan ke binary lewat `include_str!`. Setelah mengubahnya, jalankan `cargo build` lagi.
+`index.html` is embedded into the binary with `include_str!`. After editing it, run `cargo build` again.
 
-## Prasyarat
+## Requirements
 
-1. **Rust** dari [rustup.rs](https://rustup.rs), dengan toolchain `stable-x86_64-pc-windows-msvc`.
-2. **Visual Studio Build Tools** dengan komponen "Desktop development with C++" (diminta oleh rustup saat pemasangan).
-3. Untuk GPU NVIDIA: driver NVIDIA terpasang (NVML ikut dalam driver, tidak perlu CUDA Toolkit).
+1. **Rust** from [rustup.rs](https://rustup.rs), using the `stable-x86_64-pc-windows-msvc` toolchain.
+2. **Visual Studio Build Tools** with the "Desktop development with C++" workload (rustup asks for it during installation).
+3. For NVIDIA GPUs: the NVIDIA driver (NVML ships with the driver; the CUDA Toolkit is not needed).
+4. **Windows PowerShell** (included in Windows 10). It is used in the background to read disk and AMD/Intel GPU performance counters.
 
-## Menjalankan
+## Run
 
 ```powershell
 cd gpu-monitor
 cargo run --release
 ```
 
-Terminal akan menampilkan alamat seperti ini:
+The terminal prints the addresses to use:
 
 ```
-GPU/CPU/Memory monitor berjalan
-  Di PC ini      : http://localhost:8080
-  Dari Android   : http://192.168.1.10:8080   (WiFi yang sama)
+GPU/CPU/Memory monitor is running
+  On this PC      : http://localhost:8080
+  From Android    : http://192.168.1.10:8080   (same WiFi network)
 ```
 
-Build pertama membutuhkan beberapa menit karena mengunduh dan mengompilasi dependensi. Hasil build rilis ada di `target\release\gpu-monitor.exe`; file itu bisa dijalankan sendiri tanpa folder proyek.
+The first build takes a few minutes while dependencies are downloaded and compiled. The release binary is `target\release\gpu-monitor.exe` and can be run on its own, without the project folder.
 
-### Mengganti port
+### Change the port
 
 ```powershell
 $env:PORT = "9000"
 cargo run --release
 ```
 
-Di `cmd`: `set PORT=9000`.
+In `cmd`: `set PORT=9000`.
 
-## Membuka dari Android
+## Open it from Android
 
-1. Pastikan HP dan PC terhubung ke WiFi yang sama.
-2. Buka alamat "Dari Android" yang tampil di terminal, misalnya `http://192.168.1.10:8080`.
+1. Make sure the phone and the PC are on the same WiFi network.
+2. Open the "From Android" address printed in the terminal, for example `http://192.168.1.10:8080`.
 
 ### Windows Firewall
 
-Saat pertama dijalankan, Windows akan menanyakan izin jaringan. Izinkan untuk jaringan **Private**. Kalau HP tetap tidak bisa membuka, tambahkan aturan manual lewat PowerShell sebagai Administrator:
+On first run Windows asks for network permission. Allow it for **Private** networks. If the phone still cannot connect, add a rule manually from PowerShell running as Administrator:
 
 ```powershell
 netsh advfirewall firewall add rule name="gpu-monitor" dir=in action=allow protocol=TCP localport=8080
 ```
 
-Pastikan juga profil jaringan WiFi di PC adalah **Private**, bukan Public (Settings > Network & Internet > Properties).
+Also make sure the PC's WiFi network profile is **Private**, not Public (Settings > Network & Internet > Properties).
 
-## Mode game, layar penuh, dan layar tetap menyala
+## Game mode, fullscreen and keep-screen-on
 
-Tiga tombol ada di bagian atas dashboard:
+Three buttons are at the top of the dashboard:
 
-| Tombol | Fungsi |
+| Button | What it does |
 | --- | --- |
-| **Mode game** | Layar penuh, kunci landscape, dan layar tetap menyala sekaligus. Isi dashboard sama dengan tampilan biasa, hanya tata letaknya dipadatkan. Tekan lagi untuk keluar. |
-| **Layar penuh** | Hanya layar penuh. |
-| **Layar tetap menyala** | Mencegah layar HP mati. Pilihan diingat untuk kunjungan berikutnya. |
+| **Game mode** | Fullscreen, landscape lock and screen-always-on in one tap. The content is identical to the normal dashboard; only the layout is made denser. Tap again to exit. |
+| **Fullscreen** | Fullscreen only. |
+| **Keep screen on** | Stops the phone screen from turning off. The choice is remembered for next time. |
 
-Saat mode game aktif, muncul tombol **Landscape** untuk mematikan kunci orientasi kalau Anda ingin tetap portrait.
+While game mode is active, a **Landscape** button appears so you can turn the orientation lock off and stay in portrait.
 
-Browser hanya mengizinkan layar penuh lewat ketukan Anda, jadi tidak bisa aktif otomatis saat halaman dibuka.
+Browsers only allow fullscreen after a tap, so it cannot start automatically when the page loads.
 
-### Soal Wake Lock di alamat http://
+### Wake Lock on http:// addresses
 
-API Wake Lock asli hanya tersedia di HTTPS atau `localhost`. Di alamat LAN seperti `http://192.168.1.10:8080`, browser menyembunyikannya. Dashboard lalu memakai cara cadangan berupa video kecil tak terlihat yang terus diputar. Cara ini umumnya cukup, tetapi tidak dijamin di semua versi browser atau saat mode hemat baterai aktif.
+The native Wake Lock API only exists on HTTPS or `localhost`. On a LAN address such as `http://192.168.1.10:8080` the browser hides it, so the dashboard falls back to a tiny invisible looping video. This usually works, but it is not guaranteed on every browser version or when battery saver is on.
 
-Supaya memakai Wake Lock asli di Brave atau Chrome Android:
+To get the real Wake Lock in Brave or Chrome on Android:
 
-1. Buka `brave://flags/#unsafely-treat-insecure-origin-as-secure` (di Chrome: `chrome://flags/#unsafely-treat-insecure-origin-as-secure`).
-2. Isi alamat server, misalnya `http://192.168.1.10:8080`.
-3. Pilih **Enabled**, lalu tekan **Relaunch**.
+1. Open `brave://flags/#unsafely-treat-insecure-origin-as-secure` (in Chrome: `chrome://flags/#unsafely-treat-insecure-origin-as-secure`).
+2. Enter the server address, for example `http://192.168.1.10:8080`.
+3. Set it to **Enabled** and tap **Relaunch**.
 
-Tombol "Layar tetap menyala" menampilkan metode yang aktif: `Wake Lock` (asli) atau `cadangan`. Kalau tertulis "ketuk layar", sentuh layar sekali agar video cadangan bisa mulai diputar.
+The "Keep screen on" button shows which method is active: `Wake Lock` (native) or `fallback`. If it says "tap screen", touch the screen once so the fallback video can start playing.
 
-Tip: pakai pengisi daya dan turunkan kecerahan saat layar dibiarkan menyala lama. Pada layar OLED, tampilan statis yang lama dengan kecerahan tinggi bisa menyebabkan burn-in ringan.
+Tip: keep the phone charging and lower the brightness if the screen stays on for long periods. On OLED screens, a static image at high brightness can cause mild burn-in.
 
-## Endpoint
+## What the metrics mean
 
-| Endpoint | Keterangan |
+| Metric | Source | Meaning |
+| --- | --- | --- |
+| Disk **active time** | `PhysicalDisk\% Idle Time` | `100 - idle time`, the same definition Task Manager uses. |
+| Disk **average response time** | `PhysicalDisk\Avg. Disk sec/Transfer` | Average time per I/O request, shown in milliseconds. Under 20 ms is normal for HDDs and usually under 1 ms for SSDs. Values turn yellow above 20 ms and red above 100 ms. |
+| Disk **read / write speed** | `PhysicalDisk\Disk Read Bytes/sec`, `Disk Write Bytes/sec` | Throughput of the physical disk. |
+| GPU **temperature** | NVML | Core temperature in °C. Turns yellow above 75 °C and red within 5 °C of the GPU's slowdown threshold (or 85 °C if the threshold is unknown). |
+
+Disks are listed by Windows' physical disk instances, for example `Disk 0 (C:)` or `Disk 1 (D: E:)`.
+
+## Endpoints
+
+| Endpoint | Description |
 | --- | --- |
-| `GET /` | Dashboard web |
-| `GET /ws` | WebSocket, mengirim snapshot JSON setiap 1 detik |
-| `GET /api/stats` | Snapshot JSON terbaru, berguna untuk `curl` atau script |
+| `GET /` | Web dashboard |
+| `GET /ws` | WebSocket, sends a JSON snapshot every second |
+| `GET /api/stats` | Latest JSON snapshot, handy for `curl` or scripts |
 
-Contoh:
+Example:
 
 ```powershell
 curl http://localhost:8080/api/stats
 ```
 
-### Format JSON
+### JSON format
 
 ```jsonc
 {
-  "ts": 1733300000000,              // epoch milidetik
+  "ts": 1733300000000,              // epoch milliseconds
   "host":  { "name", "os", "uptime", "cpu_brand", "threads", "physical_cores" },
-  "cpu":   { "total", "cores": [ { "usage", "freq" } ] },        // persen, MHz
-  "mem":   { "total", "used", "available", "swap_total", "swap_used" },   // byte
+  "cpu":   { "total", "cores": [ { "usage", "freq" } ] },                  // percent, MHz
+  "mem":   { "total", "used", "available", "swap_total", "swap_used" },    // bytes
   "gpus":  [ { "name", "util", "mem_util", "mem_used", "mem_total",
-               "temp", "fan", "power", "power_limit",
+               "temp", "temp_slowdown", "fan", "power", "power_limit",
                "clock_gfx", "clock_mem", "source" } ],
-  "net":   { "rx_rate", "tx_rate", "rx_total", "tx_total" },     // byte/detik, byte
-  "disks": [ { "mount", "name", "fs", "total", "available" } ],  // byte
+  "net":   { "rx_rate", "tx_rate", "rx_total", "tx_total" },               // bytes/s, bytes
+  "disks": [ { "mount", "name", "fs", "total", "available" } ],            // bytes
+  "disk_perf": [ { "name", "active", "resp_ms", "read", "write" } ],       // %, ms, bytes/s
   "procs": [ { "pid", "name", "cpu", "mem" } ]
 }
 ```
 
-Field GPU yang tidak tersedia bernilai `null`. Untuk GPU AMD/Intel hanya `name`, `util`, `mem_used`, `mem_total`, dan `source` yang terisi.
+GPU fields that are unavailable are `null`. For AMD/Intel GPUs only `name`, `util`, `mem_used`, `mem_total` and `source` are filled in.
 
-## Catatan teknis
+## Notes
 
-- Data diambil sekali per detik oleh satu thread khusus, lalu dikirim ke semua klien lewat broadcast. Jumlah klien yang terhubung tidak menambah beban pengambilan data.
-- Persentase CPU per proses dibagi jumlah thread supaya skalanya 0-100%, seperti Task Manager.
-- GPU NVIDIA dibaca lewat `nvml-wrapper`, yang memuat `nvml.dll` secara dinamis saat runtime.
-- Kalau NVML tidak ditemukan atau tidak ada GPU NVIDIA, program menjalankan PowerShell di latar belakang (tanpa jendela) untuk membaca counter `GPU Engine` dan `GPU Adapter Memory`. Counter ini tersedia di Windows 10 versi 1709 ke atas. Karena memanggil PowerShell, datanya diperbarui sedikit lebih lambat daripada NVIDIA.
-- Total VRAM di jalur AMD/Intel dibaca dari `AdapterRAM`, yang dibatasi 4 GB oleh Windows, jadi bisa tampil lebih kecil dari kapasitas sebenarnya.
-- Di jalur NVIDIA, kipas dan daya bisa kosong di beberapa GPU laptop yang tidak mengeksposnya.
-- Suhu CPU belum ditampilkan karena Windows tidak menyediakannya lewat API standar.
+- Data is sampled once per second by a single dedicated thread and broadcast to all clients, so the number of connected clients does not add sampling load.
+- Per-process CPU is divided by the number of threads so the scale is 0-100%, like Task Manager.
+- NVIDIA GPUs are read with `nvml-wrapper`, which loads `nvml.dll` dynamically at runtime.
+- Disk performance and the AMD/Intel GPU fallback each use one long-running, hidden PowerShell process that reads Windows performance counters once per second and prints JSON. The processes are restarted automatically if they exit.
+- Counter names are translated from English to the Windows display language through the Perflib registry tables, so the counters also work on non-English Windows installations.
+- **GPU temperature is only available for NVIDIA GPUs.** Windows has no standard API for AMD or Intel GPU temperature; reading it requires vendor libraries (for example AMD ADL/ADLX). The dashboard says so instead of showing a made-up value.
+- For AMD/Intel GPUs, total VRAM comes from `AdapterRAM`, which Windows caps at 4 GB, so it can appear smaller than the real capacity. The `GPU Engine` and `GPU Adapter Memory` counters need Windows 10 version 1709 or later.
+- Fan speed and power can be empty on some laptop GPUs that do not expose them.
+- CPU temperature is not shown, because Windows does not provide it through standard APIs.
 
-## Pemecahan masalah
+## Troubleshooting
 
-**`cargo build` gagal dengan error pada `sysinfo`.** API `sysinfo` sering berubah antarversi. Proyek ini ditulis untuk `sysinfo 0.32`; pastikan `Cargo.toml` tidak diubah ke versi lain.
+**`cargo build` fails with errors in `sysinfo` or `nvml-wrapper`.** These crates change their APIs between versions. The project is written for `sysinfo 0.32` and `nvml-wrapper 0.10`; keep the versions in `Cargo.toml` as they are, and send the full error message if the build still fails.
 
-**`link.exe not found` atau error linker.** Visual Studio Build Tools dengan komponen C++ belum terpasang.
+**`link.exe not found` or other linker errors.** Visual Studio Build Tools with the C++ workload is not installed.
 
-**GPU tidak terdeteksi.** Pada NVIDIA, pastikan driver terpasang dan `nvidia-smi` berjalan di terminal. Pada AMD/Intel, pastikan PowerShell tersedia dan counter GPU ada: jalankan `Get-Counter '\GPU Engine(*)\Utilization Percentage'` di PowerShell.
+**The GPU is not detected.** On NVIDIA, make sure the driver is installed and `nvidia-smi` works in a terminal. On AMD/Intel, check that the counter exists: run `Get-Counter '\GPU Engine(*)\Utilization Percentage'` in PowerShell.
 
-**Android tidak bisa membuka halaman.** Cek bahwa kedua perangkat berada di WiFi yang sama (bukan jaringan tamu yang terisolasi), profil jaringan PC adalah Private, aturan firewall sudah ada, dan alamat IP yang dipakai sama dengan yang tampil di terminal. Beberapa browser juga meminta izin akses jaringan lokal; setujui kalau diminta.
+**The "Disk performance" card says "Waiting for data".** Run `Get-Counter '\PhysicalDisk(*)\% Idle Time'` in PowerShell. If it fails, rebuild the counter registry from an Administrator prompt with `lodctr /R`, then restart the program. Also check that PowerShell is not blocked by security software.
 
-**Status dashboard "Terputus".** Server berhenti atau PC tidur. Jalankan ulang programnya; dashboard akan tersambung kembali otomatis.
+**Android cannot open the page.** Check that both devices are on the same WiFi (not an isolated guest network), the PC network profile is Private, the firewall rule exists, and the IP address matches the one printed in the terminal. Some browsers also ask for local network access permission; allow it if prompted.
 
-**Pesan "Gagal bind port".** Port sedang dipakai program lain. Ganti dengan variabel `PORT`.
+**The dashboard status says "Disconnected".** The server stopped or the PC went to sleep. Start the program again; the dashboard reconnects automatically.
 
-## Keamanan
+**"Failed to bind port".** Another program is using that port. Choose a different one with the `PORT` variable.
 
-Server mendengarkan di `0.0.0.0` tanpa autentikasi, sehingga siapa pun di jaringan yang sama bisa melihat data ini (nama komputer, daftar proses, pemakaian sumber daya). Cukup aman untuk jaringan rumah, tetapi jangan dijalankan di WiFi publik atau dibuka ke internet lewat port forwarding. Untuk membatasi ke PC sendiri, ubah alamat bind di `src/main.rs` dari `[0, 0, 0, 0]` menjadi `[127, 0, 0, 1]`.
+## Security
 
-## Dependensi
+The server listens on `0.0.0.0` without authentication, so anyone on the same network can see this data (computer name, process list, resource usage). That is fine on a home network, but do not run it on public WiFi or expose it to the internet through port forwarding. To restrict it to the PC itself, change the bind address in `src/main.rs` from `[0, 0, 0, 0]` to `[127, 0, 0, 1]`.
 
-- [axum](https://crates.io/crates/axum) 0.7 (HTTP dan WebSocket)
-- [tokio](https://crates.io/crates/tokio) (runtime async)
-- [sysinfo](https://crates.io/crates/sysinfo) 0.32 (CPU, memori, jaringan, disk, proses)
-- [nvml-wrapper](https://crates.io/crates/nvml-wrapper) 0.10 (GPU NVIDIA)
-- [serde_json](https://crates.io/crates/serde_json) (serialisasi JSON)
+## Dependencies
+
+- [axum](https://crates.io/crates/axum) 0.7 (HTTP and WebSocket)
+- [tokio](https://crates.io/crates/tokio) (async runtime)
+- [sysinfo](https://crates.io/crates/sysinfo) 0.32 (CPU, memory, network, volumes, processes)
+- [nvml-wrapper](https://crates.io/crates/nvml-wrapper) 0.10 (NVIDIA GPUs)
+- [serde_json](https://crates.io/crates/serde_json) (JSON serialization)
