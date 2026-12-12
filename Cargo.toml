@@ -1,7 +1,8 @@
 [package]
-name = "gpu-monitor"
-version = "0.1.0"
+name = "pc-system-monitoring"
+version = "1.2.0"
 edition = "2021"
+description = "PC System Monitoring: realtime CPU, memory, GPU, disk, network and process monitor with a web dashboard"
 
 [dependencies]
 axum = { version = "0.7", features = ["ws"] }

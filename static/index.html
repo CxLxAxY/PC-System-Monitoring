@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1720">
-<title>PC Monitor</title>
+<title>PC System Monitoring</title>
 <style>
   :root {
     --bg: #0f1720;
@@ -131,6 +131,8 @@
   body.game .kpi b { font-size: 18px; }
   body.game table { font-size: 12.5px; }
 
+  footer { margin: 14px 2px 0; color: var(--muted); font-size: 12px; text-align: center; }
+
   @media (prefers-reduced-motion: no-preference) {
     .bar i { transition: width .35s ease; }
   }
@@ -139,8 +141,8 @@
 <body>
 <header>
   <div>
-    <h1 id="host">Connecting…</h1>
-    <p id="os"></p>
+    <h1>PC System Monitoring</h1>
+    <p id="os">Connecting…</p>
   </div>
   <div class="status"><span class="dot" id="dot"></span><span id="conn">Disconnected</span></div>
 </header>
@@ -205,6 +207,8 @@
     </table>
   </section>
 </main>
+
+<footer id="foot"></footer>
 
 <script>
 (() => {
@@ -429,8 +433,8 @@
 
   function render(d) {
     if (!d || !d.cpu) return;
-    $('host').textContent = d.host.name || 'PC';
-    $('os').textContent = `${d.host.os} · up ${uptime(d.host.uptime)}`;
+    $('os').textContent = `${d.host.name || 'PC'} · ${d.host.os} · up ${uptime(d.host.uptime)}`;
+    if (d.app) $('foot').textContent = `${d.app.name} v${d.app.version}`;
     renderCpu(d); renderMem(d); renderGpus(d); renderDiskPerf(d);
     renderNet(d); renderDisks(d); renderProcs(d);
   }
